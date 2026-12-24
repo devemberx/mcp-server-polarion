@@ -22,7 +22,7 @@ git config core.hooksPath               # SHOULD be '.githooks'
 - Branch != main → ask user switch manually. Do NOT switch.
 - Behind origin → tell user run `git pull --ff-only`.
 - Ahead of origin → tell user push or reset; release commit must sit on synced main.
-- `core.hooksPath` ≠ `.githooks` → WARN, ask user run `git config core.hooksPath .githooks`. Step 4 only *prints* 50/120 lengths for eye-check; with hook missing nothing enforces them, so restore hook (repo-wide net for every commit, not just this one) before commit.
+- `core.hooksPath` ≠ `.githooks` → WARN, ask user run `git config core.hooksPath .githooks`. Hook check branch names on every push from this clone.
 
 ## Step 2 — Determine new version (interactive)
 
@@ -56,38 +56,19 @@ uv lock                          # syncs uv.lock self-entry
 git diff pyproject.toml uv.lock  # show diff to user
 ```
 
-## Step 4 — Draft commit (interactive)
+## Step 4 — Commit
 
-Draft two body bullets:
-- **Bullet 1** (motivation/themes, ≤120 chars) — derive from commits since `$PREV_TAG`.
-- **Bullet 2** (mechanical, fixed) — "Bump project version from PREV to NEW in pyproject.toml and uv.lock."
-
-Show both bullets to user via AskUserQuestion (`approve` / `edit` / `cancel`). On `edit`, accept replacement text, re-validate.
-
-Validate lengths before invoking git:
-
-```bash
-awk '{print length}' <<<"chore(meta): bump version to ${NEW_VERSION}"  # ≤50
-awk '{print length}' <<<"- ${BULLET1}"                                  # ≤120
-awk '{print length}' <<<"- ${BULLET2}"                                  # ≤120
-```
-
-Commit (never `--no-verify`). For co-author trailer use model running this deploy session — substitute its name (e.g. `Opus 4.8`) for `<model>` below; never hardcode fixed version, goes stale as model changes:
+Title only — version bump explain itself. Never `--no-verify`. For co-author trailer use model running this deploy session — substitute its name (e.g. `Opus 4.8`) for `<model>` below; never hardcode fixed version, goes stale as model changes:
 
 ```bash
 git add pyproject.toml uv.lock
 git commit -m "$(cat <<'EOF'
 chore(meta): bump version to X.Y.Z
 
-- <bullet 1>
-- <bullet 2>
-
 Co-Authored-By: Claude <model> <noreply@anthropic.com>
 EOF
 )"
 ```
-
-On commit-msg hook rejection: surface hook output, redo `git commit` with corrected message. **Never `--amend`** — hook rejection means no commit made, so amend would mutate previous (unrelated) commit and silently corrupt history.
 
 ## Step 5 — Push commit (confirm #1)
 
@@ -156,7 +137,7 @@ echo "Watch: https://github.com/${OWNER_REPO}/actions"
 
 ## Hard rules
 
-- NEVER `--no-verify` at commit (protects commit-msg hook), nor `--no-edit`, `-c commit.gpgsign=false`. Push-time `--no-verify` allowed ONLY at Step 5 main push (sanctioned pre-push exception).
+- NEVER `--no-verify` at commit, nor `--no-edit`, `-c commit.gpgsign=false`. Push-time `--no-verify` allowed ONLY at Step 5 main push (sanctioned pre-push exception).
 - NEVER `git push --force`.
 - NEVER auto-retry a failed push.
 - NEVER `git commit --amend` after a hook rejection.

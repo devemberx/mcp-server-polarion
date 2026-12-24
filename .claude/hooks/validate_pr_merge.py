@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: enforce squash-merge conventions on `gh pr merge`.
+"""PreToolUse hook: enforce squash-merge conventions on PR merges.
 
-Triggered on: gh pr merge
+Triggered on: gh pr merge, gh api -X PUT .../pulls/N/merge
 
 Rules:
-  1. Squash-only — --merge / --rebase are rejected.
-  2. No --subject / -t — the PR title becomes the squash subject verbatim.
-  3. Explicit body required — exactly two non-empty bullets, each <= 120 chars.
-  4. Claude co-author trailer — body must include
+  1. Squash-only — merge commit / rebase rejected.
+  2. No custom subject — PR title becomes squash subject verbatim.
+  3. Explicit body — PR's ## Why text (same rule as validate_pr.py), or empty
+     when title says it all (dependency bumps).
+  4. Claude co-author trailer — required with non-empty body:
      Co-Authored-By: Claude ... <noreply@anthropic.com>.
 
 Exit 0 = allow, exit 2 = block.
@@ -15,136 +16,104 @@ Exit 0 = allow, exit 2 = block.
 
 from __future__ import annotations
 
-import json
 import re
-import shlex
 import sys
-from pathlib import Path
 
-PR_MERGE = ("pr", "merge")
-BULLET_LIMIT = 120
-REQUIRED_BULLETS = 2
+# Script dir = sys.path[0] when hook run by path.
+from validate_pr import (
+    api_fields,
+    api_method,
+    api_path_matches,
+    extract_body,
+    flag_value,
+    gh_calls,
+    is_api,
+    read_command,
+    report,
+    why_errors,
+)
+
+MERGE_PATH_RE = re.compile(r"/pulls/[^/]+/merge$")
 CO_AUTHOR_RE = re.compile(
     r"^co-authored-by:\s*claude\b.*<noreply@anthropic\.com>\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
+TRAILER_RE = re.compile(r"^[A-Za-z][A-Za-z-]*: \S.*$")
 
 
 def main() -> int:
-    try:
-        data = json.load(sys.stdin)
-    except json.JSONDecodeError:
-        return 0
-    if data.get("tool_name") != "Bash":
-        return 0
-    cmd = (data.get("tool_input") or {}).get("command", "")
-    if not isinstance(cmd, str) or not cmd:
-        return 0
+    cmd = read_command()
+    errors = check(cmd) if cmd else []
+    return report("validate_pr_merge.py", errors)
 
-    try:
-        argv = shlex.split(cmd)
-    except ValueError:
-        return 0
-    if not is_pr_merge(argv):
-        return 0
 
+def check(cmd: str) -> list[str]:
     errors: list[str] = []
-    if has_subject(argv):
-        errors.append(
-            "Drop --subject / -t; the PR title becomes the squash subject verbatim."
-        )
-    if not has_squash(argv):
-        errors.append("Re-run with --squash; --merge / --rebase are not allowed.")
+    for call in gh_calls(cmd):
+        if is_merge(call):
+            errors.extend(merge_errors(call))
+    return errors
 
-    found_body, body = extract_body(argv)
-    if not found_body:
-        errors.append("Pass an explicit body via --body / -b or --body-file / -F.")
-    elif body is None:
-        errors.append("--body-file points at a file that could not be read.")
+
+def is_merge(call: list[str]) -> bool:
+    if is_api(call):
+        return api_method(call) == "PUT" and api_path_matches(call, MERGE_PATH_RE)
+    return call[1:3] == ["pr", "merge"]
+
+
+def merge_errors(call: list[str]) -> list[str]:
+    if is_api(call):
+        fields = api_fields(call)
+        squash = fields.get("merge_method") == "squash"
+        subject = "commit_title" in fields
+        body = fields.get("commit_message")
     else:
-        errors.extend(body_format_errors(body))
-
-    if errors:
-        sys.stderr.write("BLOCKED by .claude/hooks/validate-pr-merge.py:\n\n")
-        for e in errors:
-            sys.stderr.write(f"* {e}\n\n")
-        return 2
-
-    return 0
-
-
-def is_pr_merge(argv: list[str]) -> bool:
-    positionals = [a for a in argv if not a.startswith("-")]
-    return any(
-        positionals[i] == "gh" and tuple(positionals[i + 1 : i + 3]) == PR_MERGE
-        for i in range(len(positionals))
-    )
-
-
-def has_squash(argv: list[str]) -> bool:
-    return any(a == "--squash" or a == "-s" or a.startswith("--squash=") for a in argv)
-
-
-def has_subject(argv: list[str]) -> bool:
-    return any(
-        a == "--subject"
-        or a == "-t"
-        or a.startswith("--subject=")
-        or (a.startswith("-t") and len(a) > 2 and not a.startswith("--"))
-        for a in argv
-    )
-
-
-def extract_body(argv: list[str]) -> tuple[bool, str | None]:
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        nxt = argv[i + 1] if i + 1 < len(argv) else None
-
-        if a in {"--body", "-b"} and nxt is not None:
-            return True, nxt
-        if a.startswith("--body="):
-            return True, a[len("--body=") :]
-        if a.startswith("-b") and len(a) > 2 and not a.startswith("--"):
-            return True, a[len("-b") :]
-        if a in {"--body-file", "-F"} and nxt is not None:
-            return True, _read_file(nxt)
-        if a.startswith("--body-file="):
-            return True, _read_file(a[len("--body-file=") :])
-        if a.startswith("-F") and len(a) > 2 and not a.startswith("--"):
-            return True, _read_file(a[len("-F") :])
-        i += 1
-    return False, None
-
-
-def _read_file(path: str) -> str | None:
-    try:
-        return Path(path).read_text()
-    except OSError:
-        return None
-
-
-def body_format_errors(body: str) -> list[str]:
-    lines = [ln.rstrip() for ln in body.splitlines() if not ln.lstrip().startswith("#")]
-    bullets = [ln for ln in lines if ln.startswith("- ")]
+        squash = any(a in {"--squash", "-s", "--squash=true"} for a in call)
+        subject = flag_value(call, "--subject", "-t") is not None
+        body = extract_body(call)
 
     errors: list[str] = []
-    if len(bullets) != REQUIRED_BULLETS:
+    if not squash:
+        errors.append("Squash only: --squash, or merge_method=squash via gh api.")
+    if subject:
         errors.append(
-            f"Body must contain exactly {REQUIRED_BULLETS} bullets, "
-            f"found {len(bullets)}."
+            "Drop the custom subject (--subject / commit_title); the PR title "
+            "becomes the squash subject verbatim."
         )
-    for ln in bullets:
-        if len(ln) > BULLET_LIMIT:
-            errors.append(
-                f"Bullet is {len(ln)} chars (limit: {BULLET_LIMIT}):\n    {ln}"
-            )
+    if body is None:
+        errors.append(
+            "Pass a readable commit body (--body / --body-file, or commit_message "
+            "via gh api): the PR's ## Why text, or empty for a dependency bump."
+        )
+    else:
+        errors.extend(body_errors(body))
+    return errors
 
+
+def body_errors(body: str) -> list[str]:
+    if not body.strip():
+        return []
+    errors: list[str] = []
+    why = strip_trailers(body)
+    if why:
+        errors.extend(why_errors(why))
+    else:
+        errors.append("Commit body has trailers only; add the PR's ## Why text.")
     if not CO_AUTHOR_RE.search(body):
         errors.append(
             "Body must include: Co-Authored-By: Claude ... <noreply@anthropic.com>"
         )
     return errors
+
+
+def strip_trailers(body: str) -> str:
+    """Drop trailing ``Key: value`` blocks, keep Why text."""
+    paragraphs = re.split(r"\n\s*\n", body.strip())
+    while paragraphs and all(
+        TRAILER_RE.match(ln.strip()) for ln in paragraphs[-1].splitlines()
+    ):
+        paragraphs.pop()
+    return "\n\n".join(paragraphs)
 
 
 if __name__ == "__main__":

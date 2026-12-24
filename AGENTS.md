@@ -120,10 +120,11 @@ Baseline: Polarion REST API v2506 — assume that version behavior. Rules below 
 
 ## Repo Conventions
 
-Full rules in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md); enforced by `.githooks/commit-msg` + `.claude/hooks/`. Agent-specific deltas:
+Full rules in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md); enforced by `.githooks/pre-push` + `.claude/hooks/`. Agent-specific deltas:
 
 - Branches off `main`: `<type>/<short-kebab-summary>`; type = feat|fix|refactor|test|docs|chore|ci (pre-push enforce; `feature/` reject).
-- Commits: `type(scope): summary` ≤50 chars + 2-bullet body (motivation, change).
-- PR checklist: flip `[ ]`→`[x]`; don't delete unchecked options.
-- NEVER `--subject` to `gh pr merge`. Force-push feature branches only with explicit authorization; never `main`.
+- PR title: `type(scope): what changed` ≤72 chars = squash subject. PR body: `## Why` (one plain paragraph ≤150 chars), `## How` (optional), `## Impact` (breaking tool-surface changes or "None"), `## Testing` (only what CI can't show).
+- Squash commit body = PR `## Why` verbatim, wrapped at 72 + Claude co-author trailer. Dependabot PR = empty body.
+- Branch commits: `type(scope): what changed`, title only; add one why sentence when code can't show it. Not enforced — squash drop them.
+- NEVER custom subject on merge (`--subject` / `commit_title`). Force-push feature branches only with explicit authorization; never `main`.
 - Outward text (PR/issue/commit/release/gist/repo-description, branch names at push) NEVER carry private deployment names (real Polarion project/space/document ids) — generic wording ("live testdrive project"). `block_sensitive_text.py` hook scan vs untracked `.claude/sensitive-patterns.local`.

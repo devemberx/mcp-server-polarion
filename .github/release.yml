@@ -1,5 +1,5 @@
 # Drives the grouping of `gh release create --generate-notes` (publish.yml).
-# Categories match the conventional-commit types the commit-msg hook enforces;
+# Categories match the conventional-commit types validate_pr.py enforces;
 # label-pr.yml stamps each PR with the corresponding label from its title.
 changelog:
   exclude:

@@ -67,7 +67,7 @@ beyond the spec belongs in FOLLOW-UPS, not inflated into a finding and not
 silently dropped. The orchestrator exports these as `follow-up` issues at
 ship time.
 
-No praise padding, no restating the diff. LOW/NIT are for the PR notes — be
+No praise padding, no restating the diff. LOW/NIT are for the PR body — be
 honest about them but don't inflate severity to force a fix round.
 
 ## Composition

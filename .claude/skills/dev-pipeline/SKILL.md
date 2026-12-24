@@ -178,9 +178,9 @@ repeated after Stage 7 fix rounds (those are bounded edits, not new
 complexity):
 
 1. **Commit the work first**, in the repo commit format (CLAUDE.md Repo
-   Conventions; full rules `.github/CONTRIBUTING.md`, commit-msg hook
-   enforces) — the simplifier diffs `origin/main...HEAD`, and uncommitted
-   work is invisible to that range; a new tool is mostly untracked files, so
+   Conventions; full rules `.github/CONTRIBUTING.md`) — the
+   simplifier diffs `origin/main...HEAD`, and uncommitted work is invisible to
+   that range; a new tool is mostly untracked files, so
    skipping this turns the pass into a silent no-op.
 2. **Invoke `pipeline-simplifier`** with the worktree path and the diff scope
    (`git diff origin/main...HEAD`). It sweeps reuse/simplification/efficiency/
@@ -212,9 +212,9 @@ reviewed. Placing it after PASS would ship unreviewed edits.
    findings to the user.
 4. Append the round's FOLLOW-UPS and any LOW items you won't fix to
    `.pipeline/followups.md`, deduped across rounds (drop an item a later
-   round fixed). NIT stays PR-notes-only. This file is the only thing that
+   round fixed). NIT stays PR-body-only. This file is the only thing that
    survives worktree cleanup — via the Stage 8 export.
-5. BREAKING items ride in the round file to Stage 8 for the PR notes. They
+5. BREAKING items ride in the round file to Stage 8 for the PR body. They
    never block the verdict; a shipped-surface change the spec did not
    sanction is a spec-fidelity finding instead, and does block.
 6. **Stop criterion — the only exit:** verdict PASS (zero CRITICAL/MEDIUM
@@ -246,10 +246,11 @@ reviewed. Placing it after PASS would ship unreviewed edits.
   enforces the title shape and checks the body against
   `.github/ISSUE_TEMPLATE/follow_up.yml`). One issue per item —
   independently closeable. An item the user explicitly drops instead is noted
-  in PR notes, not filed.
-- PR Notes: record live-test evidence, NIT findings, and links to the filed
-  follow-up issues; add `Fixes #N` for any follow-up issue this PR resolved.
-  List every reviewer BREAKING item verbatim, plus the consequence once: a
+  in the PR body, not filed.
+- PR body: live-test evidence under `## Testing`, NIT findings and links to
+  the filed follow-up issues under `## How`; add `Fixes #N` for
+  any follow-up issue this PR resolved. List every reviewer BREAKING item
+  verbatim under `## Impact`, plus the consequence once: a
   release containing these must bump major and rerun the full eval suite —
   the deploy skill reads version policy from here. (Deferring via a
   deprecation alias is a spec decision; an aliased rename never breaks the
@@ -334,7 +335,7 @@ reviewed. Placing it after PASS would ship unreviewed edits.
 - [ ] Final `pipeline-reviewer` verdict is PASS (zero CRITICAL/MEDIUM)
 - [ ] Every `.pipeline/followups.md` item filed as a `follow-up` issue (or
       explicitly dropped with the user) before worktree cleanup
-- [ ] Reviewer BREAKING items (if any) listed in PR notes with the deploy
+- [ ] Reviewer BREAKING items (if any) listed in PR `## Impact` with the deploy
       consequence stated there
 - [ ] PR open with template filled, NIT + live evidence + follow-up issue
       links recorded

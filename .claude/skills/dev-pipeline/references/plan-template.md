@@ -37,5 +37,6 @@ stays in the main thread — list it here as its own unnumbered item.
 
 ## Commit-PR
 
-- Commit: `type(scope): summary` ≤50 chars + 2-bullet body (motivation, change)
-- PR notes: live-test evidence, unfixed LOW/NIT findings
+- PR title: `type(scope): what changed` ≤72 chars
+- Why: one plain paragraph ≤150 chars (becomes squash commit body)
+- Testing: live-test evidence; How: unfixed LOW/NIT findings

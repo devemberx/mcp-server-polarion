@@ -1,10 +1,13 @@
 """`validate_pr_merge` hook tests, loaded by path via importlib (script live
-outside any package). Pure helpers only; `main()` left to e2e.
+outside any package). `main()` run as subprocess too: it import validate_pr
+from own directory, exactly as Claude Code launch it.
 """
 
 from __future__ import annotations
 
-import shlex
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,123 +15,101 @@ import pytest
 from tests.conftest import load_module_from_path
 
 HOOKS_DIR = Path(__file__).resolve().parents[2] / ".claude" / "hooks"
+HOOK = HOOKS_DIR / "validate_pr_merge.py"
 
-merge = load_module_from_path(HOOKS_DIR / "validate_pr_merge.py", "validate_pr_merge")
+with pytest.MonkeyPatch.context() as _mp:
+    _mp.syspath_prepend(str(HOOKS_DIR))
+    hook = load_module_from_path(HOOK, "validate_pr_merge")
 
-
-def argv(cmd: str) -> list[str]:
-    return shlex.split(cmd)
-
-
-class TestIsPrMerge:
-    @pytest.mark.parametrize(
-        ("cmd", "expected"),
-        [
-            ("gh pr merge 72 --squash", True),
-            ("gh pr merge --squash --body 'x'", True),
-            ("gh pr list", False),
-            ("gh pr view 72", False),
-            ("git fetch && echo done", False),
-            # Chained command: earlier `gh` precede the merge.
-            ("gh pr view 72 && gh pr merge 72 --merge", True),
-            ("gh pr checkout 72 && gh pr merge 72", True),
-            ("FOO=bar gh pr merge 72 --squash", True),
-        ],
-    )
-    def test_detection(self, cmd: str, expected: bool) -> None:
-        assert merge.is_pr_merge(argv(cmd)) is expected
+CO_AUTHOR = "Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
+GOOD = f"Agents looped on stale reads.\n\n{CO_AUTHOR}"
+API = "gh api -X PUT repos/o/r/pulls/5/merge"
 
 
-class TestMergeFlagDetection:
-    @pytest.mark.parametrize(
-        "cmd", ["gh pr merge --squash", "gh pr merge -s", "gh pr merge --squash=true"]
-    )
-    def test_has_squash_true(self, cmd: str) -> None:
-        assert merge.has_squash(argv(cmd))
-
-    @pytest.mark.parametrize("cmd", ["gh pr merge --merge", "gh pr merge --rebase"])
-    def test_has_squash_false(self, cmd: str) -> None:
-        assert not merge.has_squash(argv(cmd))
-
+class TestCheck:
     @pytest.mark.parametrize(
         "cmd",
         [
-            "gh pr merge --subject x",
-            "gh pr merge -t x",
-            "gh pr merge --subject=x",
-            "gh pr merge -tfoo",
+            f"gh pr merge 5 --squash --body '{GOOD}'",
+            f"gh pr merge 5 -s -b '{GOOD}'",
+            f"{API} -f merge_method=squash -f sha=abc -f commit_message='{GOOD}'",
+            f"{API} -f merge_method=squash "
+            f"-f commit_message=\"$(cat <<'EOF'\n{GOOD}\nEOF\n)\"",
+            # Dependency bump: title only.
+            "gh pr merge 5 --squash --body ''",
+            f"{API} -f merge_method=squash -f commit_message=",
+            # Not merges.
+            "gh pr view 5",
+            "gh api repos/o/r/pulls/5/merge",
+            "git merge main",
         ],
     )
-    def test_has_subject_true(self, cmd: str) -> None:
-        assert merge.has_subject(argv(cmd))
+    def test_allowed(self, cmd: str) -> None:
+        assert hook.check(cmd) == []
 
-    def test_has_subject_false(self) -> None:
-        assert not merge.has_subject(argv("gh pr merge --squash --body x"))
-
-
-class TestMergeExtractBody:
-    def test_long_flag(self) -> None:
-        assert merge.extract_body(argv("gh pr merge --body 'hello'")) == (True, "hello")
-
-    def test_long_flag_equals(self) -> None:
-        assert merge.extract_body(argv("gh pr merge --body=hello")) == (True, "hello")
-
-    def test_short_flag_spaced(self) -> None:
-        assert merge.extract_body(argv("gh pr merge -b hello")) == (True, "hello")
-
-    def test_short_flag_glued(self) -> None:
-        assert merge.extract_body(argv("gh pr merge -bhello")) == (True, "hello")
-
-    def test_no_body(self) -> None:
-        assert merge.extract_body(argv("gh pr merge --squash")) == (False, None)
+    @pytest.mark.parametrize(
+        ("cmd", "message"),
+        [
+            (f"gh pr merge 5 --merge --body '{GOOD}'", "Squash only"),
+            (f"gh pr merge 5 --rebase --body '{GOOD}'", "Squash only"),
+            (f"{API} -f commit_message='{GOOD}'", "Squash only"),
+            (f"{API} -f merge_method=rebase -f commit_message=", "Squash only"),
+            (f"gh pr merge 5 -s -t x --body '{GOOD}'", "custom subject"),
+            (f"gh pr merge 5 -s --subject=x --body '{GOOD}'", "custom subject"),
+            (
+                f"{API} -f merge_method=squash -f commit_title=x -f commit_message=",
+                "custom subject",
+            ),
+            ("gh pr merge 5 --squash", "readable commit body"),
+            ("gh pr merge 5 --squash --body-file /nonexistent", "readable commit body"),
+            (f"{API} -f merge_method=squash", "readable commit body"),
+            (
+                f'{API} -f merge_method=squash -f commit_message="$MSG"',
+                "readable commit body",
+            ),
+            (f"gh pr view 5 && {API} -f merge_method=squash", "readable commit body"),
+        ],
+    )
+    def test_blocked(self, cmd: str, message: str) -> None:
+        errors = hook.check(cmd)
+        assert len(errors) == 1
+        assert message in errors[0]
 
     def test_body_file(self, tmp_path: Path) -> None:
         f = tmp_path / "body.txt"
-        f.write_text("from file")
-        assert merge.extract_body(argv(f"gh pr merge -F {f}")) == (True, "from file")
-
-    def test_body_file_glued(self, tmp_path: Path) -> None:
-        f = tmp_path / "body.txt"
-        f.write_text("from file")
-        assert merge.extract_body(argv(f"gh pr merge -F{f}")) == (True, "from file")
-
-    def test_body_file_equals(self, tmp_path: Path) -> None:
-        f = tmp_path / "body.txt"
-        f.write_text("from file")
-        assert merge.extract_body(argv(f"gh pr merge --body-file={f}")) == (
-            True,
-            "from file",
-        )
-
-    def test_body_file_unreadable(self, tmp_path: Path) -> None:
-        missing = tmp_path / "nope.txt"
-        assert merge.extract_body(argv(f"gh pr merge --body-file {missing}")) == (
-            True,
-            None,
-        )
+        f.write_text(GOOD)
+        assert hook.check(f"gh pr merge 5 --squash --body-file {f}") == []
 
 
-CO_AUTHOR = "Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
+class TestBodyErrors:
+    def test_extra_trailers_not_counted_as_why(self) -> None:
+        body = f"{'x' * 150}\n\n{CO_AUTHOR}\nClaude-Session: https://example.com/s"
+        assert hook.body_errors(body) == []
 
+    def test_old_two_bullet_format_rejected(self) -> None:
+        errors = hook.body_errors(f"- motivation\n- change\n\n{CO_AUTHOR}")
+        assert any("not a list" in e for e in errors)
 
-class TestBodyFormatErrors:
-    def test_valid_body(self) -> None:
-        good = f"- motivation bullet\n- change bullet\n\n{CO_AUTHOR}"
-        assert merge.body_format_errors(good) == []
-
-    def test_wrong_bullet_count(self) -> None:
-        errs = merge.body_format_errors(f"- only one bullet\n\n{CO_AUTHOR}")
-        assert any("exactly 2 bullets" in e for e in errs)
-
-    def test_comment_lines_ignored(self) -> None:
-        text = f"# a comment that starts with dash-ish\n- one\n- two\n\n{CO_AUTHOR}"
-        assert merge.body_format_errors(text) == []
-
-    def test_over_limit_bullet(self) -> None:
-        long_bullet = "- " + "x" * 130
-        errs = merge.body_format_errors(f"{long_bullet}\n- short\n\n{CO_AUTHOR}")
-        assert any("limit: 120" in e for e in errs)
+    def test_over_limit(self) -> None:
+        errors = hook.body_errors(f"{'x' * 151}\n\n{CO_AUTHOR}")
+        assert any("limit: 150" in e for e in errors)
 
     def test_missing_co_author(self) -> None:
-        errs = merge.body_format_errors("- one\n- two")
-        assert any("co-author" in e.lower() for e in errs)
+        assert any("Co-Authored-By" in e for e in hook.body_errors("Reason."))
+
+    def test_trailers_only(self) -> None:
+        assert any("trailers only" in e for e in hook.body_errors(CO_AUTHOR))
+
+
+class TestMain:
+    @pytest.mark.parametrize(("body", "code"), [(GOOD, 0), ("- a\n- b", 2)])
+    def test_exit_code(self, body: str, code: int) -> None:
+        command = f"{API} -f merge_method=squash -f commit_message='{body}'"
+        proc = subprocess.run(  # noqa: S603
+            [sys.executable, str(HOOK)],
+            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == code, proc.stderr

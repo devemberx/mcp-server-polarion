@@ -1,32 +1,19 @@
-## Summary
+<!-- Title: type(scope): what changed. Never name private Polarion projects, spaces or documents. -->
 
-<!-- What this PR does and why. Add "Closes #<issue>" if it resolves an issue. -->
+## Why
 
-## Type of Change
+<!-- Problem or motivation: one plain paragraph, <= 150 chars. Copied verbatim into the squash commit. -->
 
-<!-- Flip [ ] -> [x] for matching items. Do not delete unchecked options. -->
+## How
 
-- [ ] Bug fix (non-breaking change that fixes an issue)
-- [ ] New feature (non-breaking change that adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to change)
-- [ ] Refactor (no functional changes, code quality improvement)
-- [ ] Test update (adds or corrects tests / eval cases, no production behavior change)
-- [ ] Documentation update
-- [ ] CI / tooling / dependency update
+<!-- Optional, delete if empty. Only what the diff can't show: approach, trade-offs, rejected options. -->
 
-## Changes
+## Impact
 
-<!-- Two bullets — these become the squash commit body
-     (motivation, then change), each <= 120 chars. -->
-
-- 
-- 
+<!-- Breaking changes to MCP tools, params or responses. Write "None" if there are none. -->
 
 ## Testing
 
-<!-- How you verified this. CI runs ruff + mypy + pytest automatically;
-     note anything manual, e.g. dry_run=True checked for write tools. -->
+<!-- Only what CI can't show: live tests, manual checks, eval results if tool descriptions changed. -->
 
-## Notes for Reviewers
-
-<!-- Optional: limitations, follow-ups, anything to flag. Delete if empty. -->
+<!-- Closes #<issue> -->

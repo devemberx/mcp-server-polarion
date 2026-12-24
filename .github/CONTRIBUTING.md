@@ -48,7 +48,7 @@ Security vulnerabilities go through [SECURITY.md](SECURITY.md), **not** public i
 
 > Collaborators with write access may skip the fork and branch directly in this repo.
 
-Optionally enable the local commit-message helper (see [Commit messages](#commit-messages)):
+Optionally enable the local branch-name check:
 
 ```bash
 git config core.hooksPath .githooks
@@ -94,22 +94,22 @@ git config core.hooksPath .githooks
 
 ## Commit messages
 
-We **squash-merge** PRs, so the final commit is built from your **PR title** plus the **Changes**
-bullets — that's what follows the format. Your branch's "wip" commits don't matter; they vanish on
-squash.
+We **squash-merge** PRs, so `main` gets one commit per PR: the subject is your **PR title**, the body
+is your PR's **Why** section, copied verbatim.
 
 ```
-type(scope): summary       ← imperative, lowercase, no period, ≤50 chars
+type(scope): what changed  ← imperative, lowercase, no period, ≤72 chars
 
-- why the change is needed  ← two bullets, ≤120 chars each
-- what changed
+Why the change is needed, as one plain paragraph of at most 150 chars.
 ```
 
 - **type**: `feat` `fix` `docs` `refactor` `perf` `test` `ci` `chore`
 - **scope**: `tool` `server` `transport` `config` `deps` `utils` `model` `project` `meta` `git`
+- The diff already shows *what* changed in detail, so the body explains only *why*.
+- Dependency bumps need no body.
 
-Want it checked locally as you commit? Enable the optional hook:
-`git config core.hooksPath .githooks`.
+Commits on your branch vanish on squash, so their format is not checked. A title in the same form is
+enough; add a sentence of why only when the code can't show it.
 
 ---
 
@@ -118,9 +118,9 @@ Want it checked locally as you commit? Enable the optional hook:
 - **Keep it small.** Small, focused PRs get reviewed fast; large ones sit in the queue. One concern
   per PR.
 - **Open it against `devemberx/mcp-server-polarion:main`**, from your fork's branch.
-- **Use the [pull request template](PULL_REQUEST_TEMPLATE.md)** (auto-loaded). Fill every section —
-  Summary, Type of Change, Changes, Testing.
-- **Link issues** with `Closes #<n>` or `Refs #<n>` in the Summary.
+- **Use the [pull request template](PULL_REQUEST_TEMPLATE.md)** (auto-loaded). Fill in Why, Impact
+  and Testing; delete How if the diff speaks for itself.
+- **Link issues** with `Closes #<n>` or `Refs #<n>` at the end of the body.
 - **Make sure CI is green** — `ruff check` → `ruff format --check` → `mypy` → `pytest`.
 - **No private deployment names.** PR/issue/commit/release text must not name real Polarion
   projects, spaces, or documents you test against — describe them generically ("live testdrive
@@ -135,7 +135,7 @@ Want it checked locally as you commit? Enable the optional hook:
 
 - At least one approving review is required; resolve review threads before merge.
 - Merge strategy is **squash and merge** — your PR title becomes the commit subject and the
-  *Changes* bullets become the body, so make them match the [commit format](#commit-messages).
+  *Why* section becomes the body, so make them match the [commit format](#commit-messages).
 - Force-pushing your own fork branch is fine (e.g. to clean up history before merge).
 
 ---
