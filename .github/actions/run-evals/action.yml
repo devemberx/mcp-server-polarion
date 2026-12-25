@@ -13,11 +13,19 @@ inputs:
   model:
     description: LiteLLM model id (sets EVAL_MODEL).
     required: false
-    default: openai/gpt-4o-mini
+    default: openai/gpt-6-luna
+  reasoning-effort:
+    description: Reasoning depth for the agent under test (sets EVAL_REASONING_EFFORT).
+    required: false
+    default: medium
   runs:
     description: Runs per case (sets EVAL_RUNS).
     required: false
     default: "10"
+  workers:
+    description: Worker processes running case runs in parallel (sets EVAL_WORKERS).
+    required: false
+    default: "8"
   openai-api-key:
     description: OPENAI_API_KEY for the agent under test.
     required: true
@@ -41,7 +49,9 @@ runs:
       env:
         OPENAI_API_KEY: ${{ inputs.openai-api-key }}
         EVAL_MODEL: ${{ inputs.model }}
+        EVAL_REASONING_EFFORT: ${{ inputs.reasoning-effort }}
         EVAL_RUNS: ${{ inputs.runs }}
+        EVAL_WORKERS: ${{ inputs.workers }}
       run: uv run python -m evals.run --category "${{ inputs.category }}"
 
     - name: Upload eval report

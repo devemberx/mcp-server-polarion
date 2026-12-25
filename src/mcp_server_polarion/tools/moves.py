@@ -1,4 +1,7 @@
-"""Work item document-membership tools — move into / out of documents."""
+"""Work item document-membership tools — move into / out of documents.
+
+API contract quirks: docs/polarion-api/work-items.md
+"""
 
 from __future__ import annotations
 
@@ -59,7 +62,7 @@ def _build_move_to_document_payload(
     tags={"write"},
     timeout=60.0,
     annotations={
-        # Non-idempotent: re-move already-moved item may 400, not no-op.
+        # Non-idempotent: re-move into same document 409s, not no-op.
         "readOnlyHint": False,
         "destructiveHint": True,
         "idempotentHint": False,
@@ -103,7 +106,9 @@ async def move_work_item_to_document(  # noqa: PLR0913
     At most one of previous_part_id (AFTER) / next_part_id (BEFORE); omit
     both to append. Part ids from read_document_parts.
 
-    Auto-creates one link to the enclosing heading; a later same-role
+    Auto-creates one link to the enclosing heading. Its role is the
+    document's structure role, which Polarion owns on members: the move
+    drops the item's existing links of that role, and a later same-role
     create_work_item_links reports created but is NOT persisted.
     """
     if previous_part_id is not None and next_part_id is not None:
@@ -185,10 +190,12 @@ async def move_work_item_from_document(
 ) -> WorkItemMoveResult:
     """Detach a work item from its document — the ONLY detach path.
 
+    Headings cannot be detached — drop them from the body via
+    update_document instead.
+
     NOT idempotent: an already free-floating item fails — confirm attachment
     first (get_work_item: non-empty space_id). The item is preserved and
-    re-attachable via move_work_item_to_document. Headings are detachable
-    too.
+    re-attachable via move_work_item_to_document.
     """
     if dry_run:
         return WorkItemMoveResult(
