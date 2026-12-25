@@ -767,6 +767,9 @@ async def get_document(
     update_document(home_page_content_html=...). That body is inline prose
     only — headings and embedded work items render via read_document.
     Never feed back a blanked (flag=False) body.
+
+    structure_link_role is the link role Polarion manages on this document's
+    work items; links of that role cannot be created, changed, or deleted.
     """
     client = get_client(ctx)
     path = (
@@ -832,6 +835,7 @@ async def get_document(
         content_html=content_html,
         auto_suspect=bool(attributes.get("autoSuspect", False)),
         uses_outline_numbering=bool(attributes.get("usesOutlineNumbering", False)),
+        structure_link_role=safe_str(attributes.get("structureLinkRole", "")),
         rendering_layout_types=_parse_rendering_layout_types(attributes),
         custom_fields=extract_custom_fields(attributes, STANDARD_DOCUMENT_ATTRIBUTES),
     )
