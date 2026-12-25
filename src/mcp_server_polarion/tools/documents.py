@@ -85,6 +85,7 @@ from mcp_server_polarion.utils import (
     polarionify_html,
     sanitize_html,
     stamp_block_ids,
+    used_layout_indexes,
 )
 
 logger = logging.getLogger("mcp_server_polarion.tools.documents")
@@ -549,21 +550,48 @@ def _merge_rendering_layouts(
 ) -> list[JsonValue]:
     """``renderingLayouts`` for *types*; served entry reused verbatim.
     Rebuild-from-types wipe UI-tuned ``layouter``/``label``/``properties`` —
-    PATCH replace whole array, read surface only ``type``. Unserved type =
-    fresh UI-shaped entry; repeated served entries all kept.
+    PATCH replace whole array, read surface only ``type``. Served order kept,
+    never caller order: body placeholders address entries by position.
+    Unserved type = fresh UI-shaped entry, appended; repeated served entries
+    all kept.
     """
-    by_type: dict[str, list[JsonValue]] = {}
-    for entry in _rendering_layout_entries(current):
-        type_id = entry.get("type")
-        if isinstance(type_id, str) and type_id:
-            by_type.setdefault(type_id, []).append(cast(JsonValue, entry))
-    merged: list[JsonValue] = []
-    for type_id in types:
-        merged.extend(
-            by_type.get(type_id)
-            or [_rendering_layout_entry(type_id, labels.get(type_id, ""))]
-        )
+    served = _rendering_layout_entries(current)
+    merged = [cast(JsonValue, e) for e in served if e.get("type") in types]
+    served_types = {e.get("type") for e in served}
+    merged.extend(
+        _rendering_layout_entry(type_id, labels.get(type_id, ""))
+        for type_id in types
+        if type_id not in served_types
+    )
     return merged
+
+
+def _reject_shifted_layouts(
+    current: object, merged: list[JsonValue], body_html: str
+) -> None:
+    """Block write moving entry a body work item point at -- item would show
+    other type's layout, and Polarion report nothing.
+    """
+    served = current if isinstance(current, list) else []
+    shifted = [
+        i
+        for i in sorted(used_layout_indexes(body_html))
+        if i < len(served) and (i >= len(merged) or merged[i] != served[i])
+    ]
+    if not shifted:
+        return
+    kept = [e.get("type") for e in _rendering_layout_entries(merged)]
+    dropped = [
+        str(e.get("type"))
+        for e in _rendering_layout_entries(served)
+        if e.get("type") not in kept
+    ]
+    raise ValueError(
+        f"rendering_layout_types drops {dropped}, but work items in this document "
+        f"use a layout entry by position, so removing it would show them with "
+        f"another type's layout. Pass every type get_document returns; new types "
+        f"may be added."
+    )
 
 
 def _build_update_document_payload(  # noqa: PLR0913
@@ -1005,24 +1033,35 @@ async def _resolve_document_type(
     return doc_type
 
 
-async def _resolve_rendering_layouts(
+async def _resolve_rendering_layouts(  # noqa: PLR0913
     client: PolarionClient,
     project_id: str,
     space_id: str,
     document_name: str,
     types: list[str],
+    body_html: str | None,
 ) -> list[JsonValue]:
-    """Merged ``renderingLayouts`` for *types*, served entries preserved."""
+    """Merged ``renderingLayouts`` for *types*, served entries preserved.
+    *body_html* = body same PATCH write; ``None`` = check served one.
+    """
     attrs = await _fetch_document_attributes(
         client,
         project_id,
         space_id,
         document_name,
-        fields="renderingLayouts",
+        fields="renderingLayouts,homePageContent",
         what="rendering layouts",
     )
     labels = await _fetch_work_item_type_labels(client, project_id)
-    return _merge_rendering_layouts(attrs.get("renderingLayouts"), types, labels)
+    current = attrs.get("renderingLayouts")
+    merged = _merge_rendering_layouts(current, types, labels)
+    if body_html is None:
+        content = attrs.get("homePageContent")
+        body_html = (
+            safe_str(content.get("value", "")) if isinstance(content, dict) else ""
+        )
+    _reject_shifted_layouts(current, merged, body_html)
+    return merged
 
 
 @mcp.tool(
@@ -1115,7 +1154,8 @@ async def update_document(  # noqa: PLR0913
       list_document_attachments first.
 
     rendering_layout_types REPLACES the type set get_document returns — pass
-    every type to keep; existing layouts survive.
+    every type to keep; existing layouts and their order survive. Dropping a
+    type is rejected if it shifts a layout in use.
 
     workflow_action must pair with at least one attribute. Unknown status/type
     ids and custom_fields keys outside the type schema are rejected — resolve
@@ -1174,7 +1214,12 @@ async def update_document(  # noqa: PLR0913
             client, project_id, rendering_layout_types
         )
         rendering_layouts = await _resolve_rendering_layouts(
-            client, project_id, space_id, document_name, rendering_layout_types
+            client,
+            project_id,
+            space_id,
+            document_name,
+            rendering_layout_types,
+            home_page_content_html,
         )
 
     # Build first: merge_custom_fields collision check cheaper than guard GET.

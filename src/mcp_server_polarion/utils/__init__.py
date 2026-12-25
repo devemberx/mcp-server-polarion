@@ -9,6 +9,7 @@ from mcp_server_polarion.utils.html import (
     polarionify_html,
     sanitize_html,
     stamp_block_ids,
+    used_layout_indexes,
 )
 
 __all__: list[str] = [
@@ -18,4 +19,5 @@ __all__: list[str] = [
     "polarionify_html",
     "sanitize_html",
     "stamp_block_ids",
+    "used_layout_indexes",
 ]

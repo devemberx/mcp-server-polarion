@@ -485,6 +485,26 @@ def stamp_block_ids(html: str, prefix: str = "polarion_mcp") -> str:
     return str(soup) if stamped else html
 
 
+_WORK_ITEM_MACRO_PARAMS: Final = "polarion_wiki macro name=module-workitem;params="
+
+
+def used_layout_indexes(html: str) -> frozenset[int]:
+    """``renderingLayouts`` positions body work item placeholders point at.
+    Polarion store position as ``|layout=N`` macro param, omit it for 0, and
+    never re-resolve when array change. Headings carry no layout.
+    """
+    used: set[int] = set()
+    for tag in BeautifulSoup(html, "html.parser").find_all(id=True):
+        macro = str(tag.get("id"))
+        if tag.name in _HEADING_TAGS or not macro.startswith(_WORK_ITEM_MACRO_PARAMS):
+            continue
+        params = macro.removeprefix(_WORK_ITEM_MACRO_PARAMS).split("|")
+        index = next((p[7:] for p in params if p.startswith("layout=")), "0")
+        if index.isdecimal():
+            used.add(int(index))
+    return frozenset(used)
+
+
 def first_anchorless_block(html: str) -> str | None:
     """Tag name of first :func:`_anchor_targets` element lacking non-empty
     ``id=`` (whitespace-only counts), or ``None``. Defensive counterpart to

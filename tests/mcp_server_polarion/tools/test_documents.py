@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Iterator
-from typing import Annotated, cast, get_type_hints
+from typing import Annotated, ClassVar, cast, get_type_hints
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -5101,7 +5101,7 @@ class TestUpdateDocumentRenderingLayouts:
 
 
 class TestMergeRenderingLayouts:
-    """``_merge_rendering_layouts`` — served entries reused, order requested."""
+    """``_merge_rendering_layouts`` — served entries reused, served order kept."""
 
     def test_repeated_served_entries_all_kept(self) -> None:
         # Dropping one delete document data type-set surface never asked about.
@@ -5112,17 +5112,21 @@ class TestMergeRenderingLayouts:
 
         assert _merge_rendering_layouts(current, ["task"], {}) == current
 
-    def test_order_follows_requested_types(self) -> None:
-        # Served layouters differ from fallback — order assertion then also
-        # prove entries reused, not rebuilt.
+    def test_served_order_survives_requested_order(self) -> None:
+        # Live: body placeholders address entries by position, never re-resolved.
         current = [
             {"type": "task", "layouter": "section"},
             {"type": "defect", "layouter": "title"},
         ]
 
+        assert _merge_rendering_layouts(current, ["defect", "task"], {}) == current
+
+    def test_new_type_appended_after_served(self) -> None:
+        current = [{"type": "task", "layouter": "section"}]
+
         assert _merge_rendering_layouts(current, ["defect", "task"], {}) == [
-            {"type": "defect", "layouter": "title"},
             {"type": "task", "layouter": "section"},
+            _layout_entry("defect"),
         ]
 
     def test_served_entry_keeps_own_label_over_type_name(self) -> None:
@@ -5141,6 +5145,78 @@ class TestMergeRenderingLayouts:
         assert _merge_rendering_layouts(current, ["task"], {"task": "Task"}) == [
             _layout_entry("task", "Task")
         ]
+
+
+def _placeholder(work_item_id: str, layout: int = 0) -> str:
+    suffix = f"|layout={layout}" if layout else ""
+    return (
+        f'<div id="polarion_wiki macro name=module-workitem;'
+        f'params=id={work_item_id}{suffix}">{work_item_id}</div>'
+    )
+
+
+class TestUpdateDocumentLayoutPositions:
+    """Dropping a type must not re-point body work items (live 2026-12-25)."""
+
+    _SERVED: ClassVar[list[dict[str, object]]] = [
+        {"type": "task", "layouter": "section"},
+        {"type": "requirement", "layouter": "title"},
+    ]
+
+    def _serve(self, mock_client: AsyncMock, body: str) -> None:
+        mock_client.get.side_effect = [
+            _enum_get_response(["task", "requirement"]),
+            {
+                "data": {
+                    "attributes": {
+                        "renderingLayouts": self._SERVED,
+                        "homePageContent": {"type": "text/html", "value": body},
+                    }
+                }
+            },
+        ]
+
+    @pytest.mark.parametrize(
+        ("body", "keep"),
+        [
+            (_placeholder("W-1", 1), "requirement"),
+            (_placeholder("W-1", 1), "task"),
+            (_placeholder("W-1"), "requirement"),
+        ],
+    )
+    async def test_drop_that_moves_used_layout_blocked(
+        self, mock_ctx: MagicMock, mock_client: AsyncMock, body: str, keep: str
+    ) -> None:
+        self._serve(mock_client, body)
+
+        with pytest.raises(ValueError, match="use a layout entry by position"):
+            await _call_update_doc(mock_ctx, rendering_layout_types=[keep])
+
+        mock_client.patch.assert_not_called()
+
+    async def test_drop_of_unused_trailing_type_allowed(
+        self, mock_ctx: MagicMock, mock_client: AsyncMock
+    ) -> None:
+        self._serve(mock_client, _placeholder("W-1"))
+
+        await _call_update_doc(mock_ctx, rendering_layout_types=["task"])
+
+        body = mock_client.patch.call_args.kwargs["json"]
+        assert body["data"]["attributes"]["renderingLayouts"] == self._SERVED[:1]
+
+    async def test_new_body_in_same_call_decides(
+        self, mock_ctx: MagicMock, mock_client: AsyncMock
+    ) -> None:
+        # Served body use entry 1, replacing body does not.
+        self._serve(mock_client, _placeholder("W-1", 1))
+
+        await _call_update_doc(
+            mock_ctx,
+            rendering_layout_types=["task"],
+            home_page_content_html=_placeholder("W-1"),
+        )
+
+        mock_client.patch.assert_awaited_once()
 
 
 class TestRenderingLayoutTypesFieldValidation:
