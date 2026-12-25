@@ -107,7 +107,7 @@ class TestFetchFieldOptions:
     ) -> None:
         mock_client.get.side_effect = PolarionAuthError("forbidden", status_code=403)
 
-        with pytest.raises(PermissionError, match="lacks permission"):
+        with pytest.raises(PermissionError, match="Refusing the write"):
             await fetch_field_options(mock_client, "P", "workitems", "severity", "task")
 
     async def test_not_found_defers_instead_of_blocking(
@@ -232,7 +232,7 @@ class TestFetchEnumOptionIds:
     ) -> None:
         mock_client.get.side_effect = PolarionAuthError("forbidden", status_code=403)
 
-        with pytest.raises(PermissionError, match="lacks permission"):
+        with pytest.raises(PermissionError, match="Refusing the write"):
             await fetch_enum_option_ids(mock_client, "P", "workitem-link-role")
 
     async def test_not_found_defers_with_empty_set(

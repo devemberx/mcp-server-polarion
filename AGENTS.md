@@ -52,6 +52,8 @@ diff-cover changed lines ≥90% cover `src/` + `evals/` both — incl parser def
 - Timestamps (where Polarion serve both): `list_*` summary = `updated` only; metadata-bearing `get_*`/`read_*` detail add `created`.
   - `read_document` body-only synthesis exempt. Domain without `get_*` tool: list expose what API serve (comments `created`-only). API without timestamps: omit.
 - Error mapping: `PolarionNotFoundError`→`ValueError`, `PolarionAuthError`→`PermissionError`, `PolarionError`→`RuntimeError`; user-fixable status allowed narrower map (attachment 409 dup fileName→`ValueError`).
+  - Auth map go through `_shared/errors.py` `auth_error` only (gate `test_error_message_style.py`) — 403 mean token scope OR workflow lock, so server detail ship verbatim.
+  - Tool with document coordinate in args add `document_status_hint` (failure-path GET, swallow own errors) and drop token wording.
 - Guards fail closed: validation GET error block write; only successful empty option set defer to Polarion.
 
 ### Docstrings
