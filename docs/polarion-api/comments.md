@@ -8,7 +8,7 @@ Document and work item comments — one rule set for both. Read before touching 
 |---|---|---|
 | GET, POST | `projects/{p}/spaces/{s}/documents/{d}/comments` | REST-created top-level comments do not surface in the portal document sidebar |
 | PATCH | `projects/{p}/spaces/{s}/documents/{d}/comments/{comment_id}` | |
-| GET, POST | `projects/{p}/workitems/{wi}/comments` | |
+| GET, POST | `projects/{p}/workitems/{wi}/comments` | Heading-type items: POST and read-back work, but the portal hides the comments |
 | PATCH | `projects/{p}/workitems/{wi}/comments/{comment_id}` | |
 
 ## Read contract
@@ -35,3 +35,4 @@ Document and work item comments — one rule set for both. Read before touching 
 | Date | Scope |
 |---|---|
 | 2026-07-21 | Plain-text storage, ghost ref rendering, portal sidebar gap |
+| 2026-12-25 | Heading work item comment: API round-trip works, hidden in portal |
