@@ -60,6 +60,11 @@ Copy:
 - Structure links are re-created among the copies.
 - `linkOriginalItemsWithRole` adds one link from each copy to its original. The originals gain no outgoing link.
 
+Layout position:
+
+- A body item placeholder stores the position of its `renderingLayouts` entry as a macro param: `params=id={wi}|layout=1`. Position 0 is omitted. The part attribute `layout` serves the same number.
+- `renderingLayouts` PATCH never updates these positions. Reordering or dropping an entry leaves items pointing at another type's entry, or past the end of the array.
+
 Layout shape of a UI-made document:
 
 - A freshly UI-made document carries, for every work item type: `layouter: paragraph`, a `label`, `fieldsAtStart=id`, `fieldsAtEnd=status` — confirmed on both an SRS and a test spec document.
@@ -88,4 +93,5 @@ Layout shape of a UI-made document:
 | 2026-08-12 | Layout shape of UI-made documents, template readability |
 | 2026-08-13 | `properties` order round-trip |
 | 2026-11-15 | Body/parts split, part shape, placeholder forms, orphan PATCH, copy semantics |
+| 2026-12-25 | Stored layout position under `renderingLayouts` reorder and drop |
 | 2026-11-16 | `/parts` paging and `meta`, anchorless 500 per element kind, top-level text 400 |

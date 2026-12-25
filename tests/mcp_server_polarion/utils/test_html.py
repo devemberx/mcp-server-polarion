@@ -13,6 +13,7 @@ from mcp_server_polarion.utils.html import (
     polarionify_html,
     sanitize_html,
     stamp_block_ids,
+    used_layout_indexes,
 )
 
 
@@ -1000,3 +1001,27 @@ class TestPolarionifyPipeline:
         result = polarionify_html(sanitize_html(markdown_to_html(markdown)))
         assert "polarion-rte-caption" not in result
         assert "Figure: légende de figure" in result
+
+
+class TestUsedLayoutIndexes:
+    """Layout positions read from body work item placeholders (live shape)."""
+
+    _MACRO = "polarion_wiki macro name=module-workitem;params=id="
+
+    def test_positions_collected_and_missing_param_is_zero(self) -> None:
+        html = (
+            f'<div id="{self._MACRO}W-1">W-1</div>'
+            f'<div id="{self._MACRO}W-2|layout=1">W-2</div>'
+            f'<div id="{self._MACRO}W-3|layout=2|external=true">W-3</div>'
+        )
+        assert used_layout_indexes(html) == {0, 1, 2}
+
+    def test_headings_plain_blocks_and_bad_values_ignored(self) -> None:
+        html = (
+            f'<h1 id="{self._MACRO}W-1"></h1><p id="p">x</p>'
+            f'<div id="{self._MACRO}W-2|layout=x">W-2</div>'
+        )
+        assert used_layout_indexes(html) == frozenset()
+
+    def test_empty_body(self) -> None:
+        assert used_layout_indexes("") == frozenset()
