@@ -52,6 +52,8 @@ runs:
         EVAL_REASONING_EFFORT: ${{ inputs.reasoning-effort }}
         EVAL_RUNS: ${{ inputs.runs }}
         EVAL_WORKERS: ${{ inputs.workers }}
+        # Piped stdout = block-buffered; timed-out job would lose progress lines.
+        PYTHONUNBUFFERED: "1"
       run: uv run python -m evals.run --category "${{ inputs.category }}"
 
     - name: Upload eval report

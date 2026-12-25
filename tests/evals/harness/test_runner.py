@@ -333,6 +333,23 @@ def test_run_case_async_classifies_exception(
     assert out.startswith(prefix)
 
 
+def test_agent_runs_without_stdout_callback(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Default handler print model text; parallel workers garble progress lines.
+    seen: dict[str, object] = {}
+
+    class _Agent(_RaisingAgent):
+        exc = RuntimeError("boom")
+
+        def __init__(self, **kwargs: object) -> None:
+            seen.update(kwargs)
+
+    monkeypatch.setattr(runner, "Agent", _Agent)
+    monkeypatch.setattr(runner, "build_model", object)
+    with _patched_polarion_env():
+        asyncio.run(_run_case_async(Case(name="c", input="hi"), TrajectoryRecorder()))
+    assert seen["callback_handler"] is None
+
+
 class _HangingAgent:
     def __init__(self, **_: object) -> None:
         pass

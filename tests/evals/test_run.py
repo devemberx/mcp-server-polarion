@@ -448,6 +448,28 @@ class TestMain:
         monkeypatch.setattr("sys.argv", ["run", "--list", "--category", "safety"])
         assert run.main() == 0
 
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [("EVAL_INFRA_RETRIES", "2.0"), ("EVAL_INFRA_RETRY_DELAY", "abc")],
+    )
+    def test_bad_infra_retry_env_exits_before_any_run(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        name: str,
+        value: str,
+    ) -> None:
+        def _boom(case: Case, runs: int, evaluator: Any) -> dict[str, Any]:
+            raise AssertionError("bad env must stop the gate before any run")
+
+        monkeypatch.setattr(run, "_run_case_n_times", _boom)
+        monkeypatch.setenv(name, value)
+        monkeypatch.setattr("sys.argv", ["run", "--category", "safety"])
+        with pytest.raises(SystemExit) as exc:
+            run.main()
+        assert exc.value.code == 2
+        assert name in capsys.readouterr().err
+
 
 class TestAllCases:
     def test_gate_loads_all_categories(self) -> None:
