@@ -13,7 +13,9 @@ from mcp_server_polarion.core.exceptions import (
 )
 from mcp_server_polarion.models import WorkItemLinkSpec
 from mcp_server_polarion.tools._shared.guard import (
+    fetch_structure_role,
     guard_hyperlink_roles,
+    guard_structure_role,
     guard_work_item_link_roles,
     guard_work_item_link_targets,
     partition_delete_links,
@@ -348,3 +350,75 @@ class TestPartitionDeleteLinks:
                 "MCPT-1",
                 ["P/MCPT-1/parent/P/MCPT-2"],
             )
+
+
+_DOC = "P/_default/D"
+
+
+def _member(attributes: dict[str, object] | None = None) -> dict[str, object]:
+    """Work item GET with ``include=module`` (live shape 2026-12-25)."""
+    document: dict[str, object] = {"type": "documents", "id": _DOC}
+    if attributes is not None:
+        document["attributes"] = attributes
+    return {
+        "data": {
+            "id": "P/W-1",
+            "relationships": {"module": {"data": {"type": "documents", "id": _DOC}}},
+        },
+        "included": [{"type": "users", "id": "P/u"}, document],
+    }
+
+
+class TestStructureRole:
+    """Polarion own ``structureLinkRole`` links on document members."""
+
+    async def test_member_role_read_in_one_get(self, mock_client: AsyncMock) -> None:
+        mock_client.get.return_value = _member({"structureLinkRole": "parent"})
+
+        assert await fetch_structure_role(mock_client, "P", "W-1") == "parent"
+
+        mock_client.get.assert_awaited_once()
+        assert mock_client.get.call_args.args[0] == "/projects/P/workitems/W-1"
+        assert mock_client.get.call_args.kwargs["params"]["include"] == "module"
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            {"data": {"id": "P/W-1"}},
+            {"data": {"id": "P/W-1", "relationships": {}}},
+            _member(),
+            _member({"structureLinkRole": None}),
+        ],
+    )
+    async def test_no_role_to_protect(
+        self, mock_client: AsyncMock, response: dict[str, object]
+    ) -> None:
+        mock_client.get.return_value = response
+        assert await fetch_structure_role(mock_client, "P", "W-1") == ""
+
+    async def test_missing_item_deferred_to_write(self, mock_client: AsyncMock) -> None:
+        mock_client.get.side_effect = PolarionNotFoundError("no", status_code=404)
+        assert await fetch_structure_role(mock_client, "P", "W-1") == ""
+
+    async def test_unreadable_document_fails_closed(
+        self, mock_client: AsyncMock
+    ) -> None:
+        response = _member()
+        response["included"] = []
+        mock_client.get.return_value = response
+        with pytest.raises(RuntimeError, match="Refusing the write"):
+            await guard_structure_role(mock_client, "P", "W-1", ["satisfies"])
+
+    async def test_request_error_fails_closed(self, mock_client: AsyncMock) -> None:
+        mock_client.get.side_effect = PolarionError("down", status_code=503)
+        with pytest.raises(RuntimeError):
+            await guard_structure_role(mock_client, "P", "W-1", ["satisfies"])
+
+    async def test_structure_role_rejected_other_role_passes(
+        self, mock_client: AsyncMock
+    ) -> None:
+        mock_client.get.return_value = _member({"structureLinkRole": "parent"})
+
+        await guard_structure_role(mock_client, "P", "W-1", ["satisfies"])
+        with pytest.raises(ValueError, match="structure link role"):
+            await guard_structure_role(mock_client, "P", "W-1", ["satisfies", "parent"])

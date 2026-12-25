@@ -35,6 +35,8 @@ from mcp_server_polarion.tools._shared.fields import (
     WORK_ITEM_LIST_FIELDS,
 )
 from mcp_server_polarion.tools._shared.guard import (
+    fetch_structure_role,
+    guard_structure_role,
     guard_work_item_link_roles,
     guard_work_item_link_targets,
     partition_delete_links,
@@ -387,10 +389,8 @@ async def create_work_item_links(
     batch — re-query list_work_item_links before retrying. link_ids are the
     delete-path ids, input order.
 
-    Phantom success: when the source sits in a document, a link with the
-    document's structure role (the role of its auto heading link) reports
-    created but is NOT persisted, heading above or not — verify with
-    list_work_item_links.
+    When the source sits in a document, the document's structure_link_role
+    (get_document) is rejected: Polarion manages those links itself.
     """
     payload = _build_create_links_payload(
         source_project_id=project_id,
@@ -399,7 +399,9 @@ async def create_work_item_links(
 
     client = get_client(ctx)
     await guard_work_item_link_targets(client, project_id, links)
-    await guard_work_item_link_roles(client, project_id, [spec.role for spec in links])
+    roles = [spec.role for spec in links]
+    await guard_work_item_link_roles(client, project_id, roles)
+    await guard_structure_role(client, project_id, work_item_id, roles)
 
     if dry_run:
         return WorkItemLinksCreateResult(
@@ -474,7 +476,7 @@ async def delete_work_item_links(
     from list_work_item_links(direction="forward") or a prior create. Stale
     refs never fail: results split into deleted_link_ids /
     not_found_link_ids. A document item's auto heading link cannot be
-    deleted: it is reported deleted but stays.
+    deleted: it stays and is listed in kept_link_ids.
     """
     link_ids, payload = _build_delete_links_payload(
         source_project_id=project_id,
@@ -486,6 +488,36 @@ async def delete_work_item_links(
     deleted_link_ids, not_found_link_ids = await partition_delete_links(
         client, project_id, work_item_id, link_ids
     )
+    kept_link_ids: list[str] = []
+    if deleted_link_ids:
+        structure_role = await fetch_structure_role(client, project_id, work_item_id)
+        kept_link_ids = [
+            link_id
+            for link_id, ref in zip(link_ids, links, strict=True)
+            if structure_role
+            and ref.role == structure_role
+            and link_id in deleted_link_ids
+        ]
+    if kept_link_ids:
+        deleted_link_ids = [i for i in deleted_link_ids if i not in kept_link_ids]
+        if not deleted_link_ids:
+            # Nothing Polarion would act on; DELETE answer 204 regardless.
+            return WorkItemLinksDeleteResult(
+                deleted=False,
+                dry_run=dry_run,
+                link_ids=link_ids,
+                not_found_link_ids=not_found_link_ids,
+                kept_link_ids=kept_link_ids,
+            )
+        _, payload = _build_delete_links_payload(
+            source_project_id=project_id,
+            source_work_item_id=work_item_id,
+            links=[
+                ref
+                for link_id, ref in zip(link_ids, links, strict=True)
+                if link_id not in kept_link_ids
+            ],
+        )
 
     if dry_run:
         return WorkItemLinksDeleteResult(
@@ -494,6 +526,7 @@ async def delete_work_item_links(
             link_ids=link_ids,
             deleted_link_ids=deleted_link_ids,
             not_found_link_ids=not_found_link_ids,
+            kept_link_ids=kept_link_ids,
             payload_preview=payload,
         )
 
@@ -521,6 +554,7 @@ async def delete_work_item_links(
         link_ids=link_ids,
         deleted_link_ids=deleted_link_ids,
         not_found_link_ids=not_found_link_ids,
+        kept_link_ids=kept_link_ids,
         payload_preview=None,
     )
 
@@ -570,8 +604,7 @@ async def update_work_item_link(  # noqa: PLR0913
     Identify the link via list_work_item_links(direction="forward") — role +
     target address one link; copy the role exactly as listed. None =
     unchanged; at least one of suspect / revision required. One link per
-    call. A document item's auto heading link ignores updates: the call
-    succeeds, the link stays unchanged.
+    call. A document item's auto heading link cannot be updated.
     """
     if suspect is None and revision is None:
         raise ValueError(
@@ -601,6 +634,7 @@ async def update_work_item_link(  # noqa: PLR0913
         )
 
     client = get_client(ctx)
+    await guard_structure_role(client, project_id, work_item_id, [role])
     try:
         await client.patch(path, json=cast(dict[str, object], payload))
     except PolarionAuthError as exc:

@@ -182,17 +182,36 @@ async def test_comment_and_link_writes_visible(tool: Tool) -> None:
     assert forward["items"] == []
 
 
-async def test_member_structure_role_link_phantom_and_repeat_rejected(
+async def test_member_structure_role_link_writes_never_report_success(
     tool: Tool,
 ) -> None:
-    # Live: doc member + structureLinkRole = created reply, nothing stored.
-    phantom = {"role": "relates_to", "target_work_item_id": FLOATING_TASK_ID}
-    created = await tool(
-        "create_work_item_links", work_item_id=CHILD_REQ_ID, links=[phantom]
+    # Live: Polarion answer 201 / 204 for these and change nothing.
+    owned = {"role": "relates_to", "target_work_item_id": FLOATING_TASK_ID}
+    auto = {"role": "relates_to", "target_work_item_id": DOC_HEADING_ID}
+    stored = {"role": "satisfies", "target_work_item_id": PARENT_REQ_ID}
+    with pytest.raises(ToolError, match="structure link role"):
+        await tool("create_work_item_links", work_item_id=CHILD_REQ_ID, links=[owned])
+    with pytest.raises(ToolError, match="structure link role"):
+        await tool(
+            "update_work_item_link", work_item_id=CHILD_REQ_ID, **auto, suspect=True
+        )
+    only_auto = await tool(
+        "delete_work_item_links", work_item_id=CHILD_REQ_ID, links=[auto]
     )
-    assert created["created"] is True
+    assert (only_auto["deleted"], only_auto["deleted_link_ids"]) == (False, [])
+    assert len(only_auto["kept_link_ids"]) == 1
+    mixed = await tool(
+        "delete_work_item_links", work_item_id=CHILD_REQ_ID, links=[auto, stored]
+    )
+    assert mixed["deleted"] is True
+    assert [x.split("/")[2] for x in mixed["deleted_link_ids"]] == ["satisfies"]
+    assert mixed["kept_link_ids"] == only_auto["kept_link_ids"]
     links = await tool("list_work_item_links", work_item_id=CHILD_REQ_ID)
-    assert FLOATING_TASK_ID not in [x["id"] for x in links["items"]]
+    assert PARENT_REQ_ID not in [x["id"] for x in links["items"]]
+    assert DOC_HEADING_ID in [x["id"] for x in links["items"]]
+
+
+async def test_repeated_link_rejected(tool: Tool) -> None:
     repeat = {"role": "satisfies", "target_work_item_id": PARENT_REQ_ID}
     with pytest.raises(ToolError, match="already linked with role 'satisfies'"):
         await tool("create_work_item_links", work_item_id=CHILD_REQ_ID, links=[repeat])
