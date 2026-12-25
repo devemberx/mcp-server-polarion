@@ -566,4 +566,4 @@ class TestMoveDocstringContracts:
         # Live: move-in drop item's links of document structure role.
         text = _doc_text(move_work_item_to_document)
         assert "the move drops the item's existing links of that role" in text
-        assert "reports created but is NOT persisted" in text
+        assert "structure_link_role (get_document)" in text

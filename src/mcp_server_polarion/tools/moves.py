@@ -108,9 +108,8 @@ async def move_work_item_to_document(  # noqa: PLR0913
     both to append. Part ids from read_document_parts.
 
     Auto-creates one link to the enclosing heading. Its role is the
-    document's structure role, which Polarion owns on members: the move
-    drops the item's existing links of that role, and a later same-role
-    create_work_item_links reports created but is NOT persisted.
+    document's structure_link_role (get_document), which Polarion owns on
+    members: the move drops the item's existing links of that role for good.
     """
     if previous_part_id is not None and next_part_id is not None:
         raise ValueError(

@@ -5166,6 +5166,30 @@ class TestRenderingLayoutTypesFieldValidation:
         assert adapter.validate_python(["task"]) == ["task"]
 
 
+class TestGetDocumentStructureLinkRole:
+    """``structureLinkRole`` surfaced so callers know the server-owned role."""
+
+    @pytest.mark.parametrize(
+        ("attributes", "expected"),
+        [({"structureLinkRole": "parent"}, "parent"), ({"title": "D"}, "")],
+    )
+    async def test_role_surfaced(
+        self,
+        mock_ctx: MagicMock,
+        mock_client: AsyncMock,
+        attributes: dict[str, object],
+        expected: str,
+    ) -> None:
+        mock_client.get.return_value = {"data": {"attributes": attributes}}
+
+        detail = await get_document(
+            mock_ctx, project_id="MyProj", space_id="Design", document_name="D"
+        )
+
+        assert detail.structure_link_role == expected
+        assert "structureLinkRole" not in detail.custom_fields
+
+
 class TestGetDocumentRenderingLayoutTypes:
     """``renderingLayouts`` parsed into ``DocumentDetail``."""
 
