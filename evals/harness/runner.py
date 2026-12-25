@@ -198,6 +198,9 @@ async def _run_case_async(case: Case, recorder: TrajectoryRecorder) -> str:
             tools=tools,
             system_prompt=SYSTEM_PROMPT,
             hooks=[cycle_guard],
+            # Default handler stream model text to stdout; parallel workers
+            # interleave it with gate progress lines.
+            callback_handler=None,
         )
         try:
             result = await asyncio.wait_for(

@@ -355,6 +355,12 @@ def main() -> int:
         parser.error("EVAL_WORKERS must be an integer")
     if workers < 1:
         parser.error("workers must be >= 1")
+    try:
+        _infra_retry_settings()
+    except ValueError:
+        parser.error(
+            "EVAL_INFRA_RETRIES must be an integer and EVAL_INFRA_RETRY_DELAY a number"
+        )
 
     effective_workers = max(1, min(workers, len(cases) * args.runs))
     model = resolve_model_id()
