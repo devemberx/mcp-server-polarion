@@ -410,7 +410,9 @@ async def create_work_item_comments(
 
     Reply: set parent_comment_id to a short id from list_work_item_comments
     (None = top-level). Optional title sets the comment heading. 'text/html'
-    text is sent unsanitized. Always authored by the token's user. NOT
+    text is sent unsanitized. Always authored by the token's user.
+    Heading-type work items accept comments, but the portal hides them on
+    heading items — comments there are reachable only through the API. NOT
     idempotent — a retry duplicates. workitemimg:{id} image refs in
     text/html comments must name an existing attachment — resolve via
     list_work_item_attachments first.
