@@ -77,9 +77,10 @@ def update_work_items(world: World, call: Call) -> httpx.Response:
 @ROUTER.get(_ITEM)
 def get_work_item(world: World, call: Call) -> httpx.Response:
     wi = world.work_item(call.args["work_item"])
-    return wire.respond(
-        {"data": wire.work_item(wi), "included": wire.author_included()}
-    )
+    included = wire.author_included()
+    if "module" in call.query.get("include", "").split(",") and wi.module:
+        included.append(wire.document(world.document_by_module(wi.module)))
+    return wire.respond({"data": wire.work_item(wi), "included": included})
 
 
 @ROUTER.post(_ITEM + "/actions/moveToDocument")

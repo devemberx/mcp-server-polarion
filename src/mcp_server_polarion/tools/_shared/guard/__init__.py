@@ -25,7 +25,9 @@ from mcp_server_polarion.tools._shared.guard.documents import (
 )
 from mcp_server_polarion.tools._shared.guard.enums import fetch_field_options
 from mcp_server_polarion.tools._shared.guard.links import (
+    fetch_structure_role,
     guard_hyperlink_roles,
+    guard_structure_role,
     guard_work_item_link_roles,
     guard_work_item_link_targets,
     partition_delete_links,
@@ -49,12 +51,14 @@ from mcp_server_polarion.tools._shared.guard.work_items import (
 
 __all__ = [
     "fetch_field_options",
+    "fetch_structure_role",
     "guard_document_attachment_refs",
     "guard_document_comment_attachment_refs",
     "guard_document_custom_fields",
     "guard_document_enums",
     "guard_document_rendering_layout_types",
     "guard_hyperlink_roles",
+    "guard_structure_role",
     "guard_test_record_defect_targets",
     "guard_test_record_results",
     "guard_test_run_custom_fields",

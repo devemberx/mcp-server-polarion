@@ -62,6 +62,7 @@ class WorkItemLinksDeleteResult(BaseModel):
     link_ids: list[str] = Field(default_factory=list)
     deleted_link_ids: list[str] = Field(default_factory=list)
     not_found_link_ids: list[str] = Field(default_factory=list)
+    kept_link_ids: list[str] = Field(default_factory=list)
     payload_preview: Mapping[str, object] | None = None
 
 

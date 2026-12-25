@@ -13,13 +13,14 @@ from mcp_server_polarion.core.exceptions import (
 )
 from mcp_server_polarion.models import WorkItemLinkSpec
 from mcp_server_polarion.tools._shared.errors import auth_error
-from mcp_server_polarion.tools._shared.guard._http import paged_responses
+from mcp_server_polarion.tools._shared.guard._http import guarded_get, paged_responses
 from mcp_server_polarion.tools._shared.guard._targets import missing_work_item_targets
 from mcp_server_polarion.tools._shared.guard.enums import check_enum_values
 from mcp_server_polarion.tools._shared.helpers import (
     encode_path_segment,
     format_option_list,
 )
+from mcp_server_polarion.tools._shared.parse import extract_relationship_id
 
 logger = logging.getLogger("mcp_server_polarion.tools._shared.guard.links")
 
@@ -154,3 +155,72 @@ async def partition_delete_links(
     matched = [link_id for link_id in link_ids if link_id in existing]
     not_found = [link_id for link_id in link_ids if link_id not in existing]
     return matched, not_found
+
+
+async def fetch_structure_role(
+    client: PolarionClient, project_id: str, work_item_id: str
+) -> str:
+    """``structureLinkRole`` of document holding *work_item_id*; ``""`` when
+    free-floating or item absent (write itself answer 404). Polarion own links
+    of that role on members: POST store nothing, PATCH / DELETE no-op, all
+    answered as success. Fail closed when document unreadable.
+    """
+    path = (
+        f"/projects/{encode_path_segment(project_id)}"
+        f"/workitems/{encode_path_segment(work_item_id)}"
+    )
+    try:
+        response = await guarded_get(
+            client,
+            path,
+            {
+                "fields[workitems]": "module",
+                "include": "module",
+                "fields[documents]": "structureLinkRole",
+            },
+            what=f"document structure role of '{work_item_id}'",
+            project_id=project_id,
+        )
+    except PolarionNotFoundError:
+        return ""
+    data = response.get("data")
+    relationships = data.get("relationships") if isinstance(data, dict) else None
+    module_id = (
+        extract_relationship_id(relationships, "module")
+        if isinstance(relationships, dict)
+        else ""
+    )
+    if not module_id:
+        return ""
+    included = response.get("included")
+    for resource in included if isinstance(included, list) else []:
+        if isinstance(resource, dict) and resource.get("id") == module_id:
+            attributes = resource.get("attributes")
+            role = (
+                attributes.get("structureLinkRole")
+                if isinstance(attributes, dict)
+                else None
+            )
+            return role if isinstance(role, str) else ""
+    raise RuntimeError(
+        f"Cannot read the document that holds work item '{work_item_id}', so its "
+        f"structure link role is unknown. Refusing the write -- a link of that "
+        f"role would report success without being stored or changed."
+    )
+
+
+async def guard_structure_role(
+    client: PolarionClient,
+    project_id: str,
+    work_item_id: str,
+    roles: Iterable[str],
+) -> None:
+    """Reject write to link whose role Polarion own on document member."""
+    structure_role = await fetch_structure_role(client, project_id, work_item_id)
+    if structure_role and structure_role in set(roles):
+        raise ValueError(
+            f"Role '{structure_role}' is the structure link role of the document "
+            f"that holds work item '{work_item_id}'. Polarion manages those links "
+            f"itself and ignores this write. Use another role, or place the item "
+            f"under the wanted heading with move_work_item_to_document."
+        )
